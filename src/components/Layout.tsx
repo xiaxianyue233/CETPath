@@ -16,6 +16,7 @@ import { LogoMark } from "./Logo";
 import { TargetExamModal } from "./TargetExamModal";
 import { MISTAKE_PAGES, WORD_PAGES } from "./WordsTabs";
 import { ARTICLES_ON } from "@/lib/articles";
+import { GlobalLookup } from "./GlobalLookup";
 
 const KEY = "yy-sidebar-collapsed";
 
@@ -249,6 +250,7 @@ export function Layout() {
             onClick={() => setTargetModalOpen(true)}
           />
           <nav className={cn("flex flex-col", collapsed ? "gap-1" : "gap-0.5")} aria-label="更多">
+            <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("yz-open-global-lookup"))} title="全局查词（Ctrl / ⌘ + Shift + L）" className={cn("flex min-h-9 items-center rounded-[10px] text-[13px] text-[var(--ink-500)] transition-colors hover:bg-white/70 hover:text-[var(--ink)]", collapsed ? "flex-col justify-center gap-1 py-1.5" : "gap-3 px-3 py-1.5")}><PixelIcon name="book" size={18} />{collapsed ? <span className="text-[11px] leading-none">查词</span> : <><span>查词</span><kbd className="ml-auto font-mono text-[10px] text-[var(--ink-subtle)]">Ctrl+Shift+L</kbd></>}</button>
             <Quiet to="/stats" label="学习统计" icon="graph" collapsed={collapsed} />
             <Quiet to="/settings" label="设置" icon="ruler" collapsed={collapsed} />
             <a
@@ -282,6 +284,7 @@ export function Layout() {
       </main>
 
       <TargetExamModal autoPrompt open={targetModalOpen} onClose={() => setTargetModalOpen(false)} />
+      <GlobalLookup />
     </div>
   );
 }
