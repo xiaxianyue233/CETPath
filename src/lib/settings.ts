@@ -88,7 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shutterPasses: 3,
   shutterToday: null,
   focusBand: null,
-  lastExam: "cet6",
+  lastExam: "ielts-a",
   ieltsCandidateName: "",
   ieltsPracticeLookup: false,
   ieltsPracticeVocabMarks: false,

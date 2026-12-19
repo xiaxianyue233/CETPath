@@ -19,6 +19,10 @@ export interface DictEntry {
   o?: 1; // 牛津核心词
   f?: number; // 词频排名
   x?: string; // 词形变化，如 p:went/d:gone/i:going/3:goes
+  example?: string;
+  exampleZh?: string;
+  roots?: string;
+  derivatives?: string[];
 }
 
 export interface CoreMeaningItem {

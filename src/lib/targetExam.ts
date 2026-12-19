@@ -87,7 +87,7 @@ export function resolveTargetExam(
   const fromName = inferExamFromName(settings.examName);
   if (fromName) return fromName;
   if (settings.lastExam) return normalizeTargetExam(settings.lastExam);
-  return "cet6";
+  return "ielts-a";
 }
 
 export function getTargetMeta(exam?: string | null): TargetExamMeta {
