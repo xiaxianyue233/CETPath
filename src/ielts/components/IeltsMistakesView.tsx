@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { Trash } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
+import { streamChat, useAgentEnabled } from "@/lib/agent";
 import { Button, Card, EmptyState, LoadingBlock } from "@/components/ui";
 import { PaperDialog } from "@/components/overlay";
 import { IELTS_QTYPE_ZH, IELTS_SKILLS_ZH, loadIeltsExplain, loadIeltsKey, loadIeltsPaper } from "../data";
@@ -9,6 +10,7 @@ import { gradeGroup } from "../grade";
 import { QuestionGroupView } from "../exam/QuestionGroupView";
 import { deleteIeltsMistake, recordIeltsRetryResult, restoreIeltsMistake, retireIeltsMistake, useIeltsMastery } from "../store";
 import type { IeltsAnswerValue, IeltsExamId, IeltsMasteryRow, IeltsPaperGroup } from "../types";
+import { classifyIeltsMistake, IELTS_ERROR_LABEL, type IeltsErrorKind } from "../mistakeInsights";
 import "../exam/inspera.css";
 
 type Status = "pending" | "retired" | "all";
@@ -18,6 +20,9 @@ export function IeltsMistakesView({ exam }: { exam?: IeltsExamId }) {
   const [status, setStatus] = useState<Status>("pending");
   const [skillFilter, setSkillFilter] = useState<"all" | "listening" | "reading">("all");
   const [qtypeFilter, setQtypeFilter] = useState<string>("all");
+  const [errorFilter, setErrorFilter] = useState<IeltsErrorKind | "all">("all");
+  const agentOn = useAgentEnabled();
+  const [paraphrase, setParaphrase] = useState<{ row: IeltsMasteryRow; text: string; loading: boolean; error?: string } | null>(null);
   const [retrying, setRetrying] = useState<{
     row: IeltsMasteryRow;
     group: IeltsPaperGroup;
@@ -34,8 +39,30 @@ export function IeltsMistakesView({ exam }: { exam?: IeltsExamId }) {
     (r) =>
       (status === "all" || (status === "pending" ? !r.retiredAt : Boolean(r.retiredAt))) &&
       (skillFilter === "all" || r.skill === skillFilter) &&
-      (qtypeFilter === "all" || r.qtype === qtypeFilter),
+      (qtypeFilter === "all" || r.qtype === qtypeFilter) &&
+      (errorFilter === "all" || classifyIeltsMistake(r) === errorFilter),
   );
+
+  const generateParaphrase = async (row: IeltsMasteryRow) => {
+    const wrong = [...row.history].reverse().find((h) => !h.right)?.userText?.trim() || "未作答";
+    setParaphrase({ row, text: "", loading: true });
+    try {
+      await streamChat(
+        [],
+        {
+          scenario: "vocab",
+          paper: `${row.paperTitle}（IELTS Academic ${row.skill === "reading" ? "Reading" : "Listening"}）`,
+          sentence: row.correctText,
+          word: `${wrong} → ${row.correctText}`,
+          question: "这是雅思 Academic 错题复盘。请围绕正确答案生成 3 组考试中常见的英文同义替换，并用中文说明原文定位词、正确答案和替换关系。格式为：原文线索 → 正确答案 → 同义替换。不要编造题目原文。",
+        },
+        (text) => setParaphrase((prev) => (prev ? { ...prev, text } : prev)),
+      );
+      setParaphrase((prev) => (prev ? { ...prev, loading: false } : prev));
+    } catch (e) {
+      setParaphrase((prev) => (prev ? { ...prev, loading: false, error: e instanceof Error ? e.message : "生成失败" } : prev));
+    }
+  };
 
   const grouped = useMemo(() => {
     const map = new Map<string, { title: string; list: IeltsMasteryRow[]; lastAt: number }>();
@@ -139,6 +166,12 @@ export function IeltsMistakesView({ exam }: { exam?: IeltsExamId }) {
           </button>
         ))}
 
+        {(Object.keys(IELTS_ERROR_LABEL) as IeltsErrorKind[]).map((kind) => (
+          <button key={kind} type="button" onClick={() => setErrorFilter(errorFilter === kind ? "all" : kind)} className={cn("pill", errorFilter === kind && "pill-on")}>
+            {IELTS_ERROR_LABEL[kind]}
+          </button>
+        ))}
+
         <div className="ml-auto flex gap-2">
           {(
             [
@@ -165,6 +198,7 @@ export function IeltsMistakesView({ exam }: { exam?: IeltsExamId }) {
                   <span className="tag-paper">{IELTS_SKILLS_ZH[r.skill]} P{r.part}</span>
                   <span className="num font-semibold">Q{r.label}</span>
                   <span className="text-[13px] text-[var(--ink-500)]">{IELTS_QTYPE_ZH[r.qtype] ?? r.qtype}</span>
+                  <span className="tag-paper">{IELTS_ERROR_LABEL[classifyIeltsMistake(r)]}</span>
                   <span className="min-w-0 flex-1 text-[14px]">
                     <span className="text-[var(--ink-500)] line-through">{lastWrong?.userText || "（未作答）"}</span>
                     {lastWrong && lastWrong.max > 1 && (
@@ -175,6 +209,7 @@ export function IeltsMistakesView({ exam }: { exam?: IeltsExamId }) {
                   </span>
                   <div className="flex items-center gap-1.5">
                     <Button size="sm" onClick={() => void openRetry(r)}>重做</Button>
+                    <Button size="sm" variant="ghost" disabled={agentOn !== true} title={agentOn === true ? "生成 IELTS Academic 同义替换" : "请先激活 Agent"} onClick={() => void generateParaphrase(r)}>同义替换</Button>
                     {r.retiredAt ? (
                       <Button size="sm" variant="ghost" onClick={() => void restoreIeltsMistake(r.id)}>恢复</Button>
                     ) : (
@@ -258,6 +293,20 @@ export function IeltsMistakesView({ exam }: { exam?: IeltsExamId }) {
                 )}
               </div>
             </div>
+          </div>
+        )}
+      </PaperDialog>
+
+      <PaperDialog open={Boolean(paraphrase)} onClose={() => setParaphrase(null)} title={paraphrase ? `${paraphrase.row.paperTitle} · 同义替换复习` : "同义替换复习"}>
+        {paraphrase && (
+          <div className="space-y-4">
+            <div className="rounded-[10px] bg-[var(--paper-50)] p-3 text-[14px] leading-6">
+              <div><span className="text-[var(--ink-500)]">正确答案</span> · <b className="text-[var(--blue)]">{paraphrase.row.correctText}</b></div>
+              <div><span className="text-[var(--ink-500)]">错误类型</span> · {IELTS_ERROR_LABEL[classifyIeltsMistake(paraphrase.row)]}</div>
+            </div>
+            {paraphrase.loading && !paraphrase.text && <LoadingBlock text="正在生成 IELTS Academic 同义替换…" />}
+            {paraphrase.error && <p className="text-[14px] text-[var(--red,#b3261e)]">{paraphrase.error}</p>}
+            {paraphrase.text && <div className="whitespace-pre-wrap rounded-[10px] bg-white p-3 text-[14px] leading-7 shadow-[inset_0_0_0_1px_var(--line-soft)]">{paraphrase.text}</div>}
           </div>
         )}
       </PaperDialog>

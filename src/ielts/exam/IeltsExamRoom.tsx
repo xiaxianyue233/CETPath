@@ -7,6 +7,7 @@ import { AgentSplit } from "@/exam/AgentSplit";
 import { PaperLinkCtx, type PaperLink } from "@/exam/paperLink";
 import type { AgentThread } from "@/exam/AgentPanel";
 import { WordCard } from "@/exam/WordCard";
+import { SelectionTranslate, type SelectionTranslationRequest } from "@/components/SelectionTranslate";
 import { sentenceKey, type TransLookup } from "@/lib/trans";
 import type { WordClick } from "@/components/WordText";
 import { IELTS_SKILLS_EN, IELTS_SKILLS_ZH } from "../data";
@@ -152,6 +153,8 @@ export function IeltsExamRoom({
   const [agentWidth, setAgentWidth] = useState(420);
   const [focusAgentThread, setFocusAgentThread] = useState<AgentThread | null>(null);
   const [wordHit, setWordHit] = useState<ClickedWordHit | null>(null);
+  const [selectionTranslation, setSelectionTranslation] = useState<SelectionTranslationRequest | null>(null);
+  const longPressTimer = useRef<number | null>(null);
   const [sentTransCache, setSentTransCache] = useState<Record<string, string>>({});
   const sentPending = useRef<Set<string>>(new Set());
 
@@ -887,6 +890,18 @@ export function IeltsExamRoom({
       },
     ];
 
+    if (allowLookup) {
+      actions.unshift({
+        label: "Translate",
+        kind: "hl",
+        onClick: () => {
+          setSelectionTranslation({ text: sel.text, rect: sel.rect });
+          window.getSelection()?.removeAllRanges();
+          setFloatBar(null);
+        },
+      });
+    }
+
     if (overlapsPlain) {
       actions.push({
         label: "Clear",
@@ -1030,6 +1045,22 @@ export function IeltsExamRoom({
       const hit = detectClickedWord(ev.nativeEvent);
       setWordHit(hit);
     }
+  };
+
+  const handleWorkspacePointerDown = (ev: React.PointerEvent) => {
+    if (!allowLookup || ev.pointerType === "mouse") return;
+    if ((ev.target as HTMLElement | null)?.closest("input, textarea, button, select, a, [data-word-card], .cbt-floatbar")) return;
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = null;
+      const target = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+      const hit = detectClickedWord({ clientX: ev.clientX, clientY: ev.clientY, target } as MouseEvent);
+      if (hit) setWordHit(hit);
+    }, 450);
+  };
+  const cancelWorkspaceLongPress = () => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
   };
 
   // On-demand sentence translation for WordCard via CETPath's `/api/agent/sent`
@@ -1248,6 +1279,10 @@ export function IeltsExamRoom({
       style={{ ["--left" as string]: `${splitPct}%` }}
       onContextMenu={handleContextMenu}
       onClick={handleWorkspaceClick}
+      onPointerDown={handleWorkspacePointerDown}
+      onPointerMove={cancelWorkspaceLongPress}
+      onPointerUp={cancelWorkspaceLongPress}
+      onPointerCancel={cancelWorkspaceLongPress}
     >
       {/* ---------- 56px Official Inspera Header ---------- */}
       <header className="cbt-head">
@@ -2312,6 +2347,7 @@ export function IeltsExamRoom({
           </div>
         </div>
       )}
+      <SelectionTranslate request={selectionTranslation} onClose={() => setSelectionTranslation(null)} />
     </div>
   );
 }

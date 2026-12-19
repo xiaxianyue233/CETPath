@@ -141,6 +141,7 @@ export const WordText = memo(function WordText({
   className,
   as: Tag = "span",
   trigger = "click",
+  longPress = true,
   ranges,
 }: {
   text: string;
@@ -149,6 +150,8 @@ export const WordText = memo(function WordText({
   as?: "span" | "p" | "div";
   /** hold：点一下留给外层（比如听力面板里点句子定位），长按或右键才查词 */
   trigger?: "click" | "hold";
+  /** click 模式下是否也支持触摸长按查词 */
+  longPress?: boolean;
   /** 给一段字符范围 [a, b) 里的词加样式（外刊的高亮、划线） */
   ranges?: { a: number; b: number; cls: string }[];
 }) {
@@ -172,6 +175,12 @@ export const WordText = memo(function WordText({
         e.preventDefault();
         e.stopPropagation();
       }
+      return;
+    }
+    if (longPress && held.current) {
+      held.current = false;
+      e.preventDefault();
+      e.stopPropagation();
       return;
     }
     const el = wordAt(e);
@@ -255,7 +264,16 @@ export const WordText = memo(function WordText({
     );
   }
   return (
-    <Tag className={className} onClick={onWord ? onClick : undefined}>
+    <Tag
+      className={className}
+      onClick={onWord ? onClick : undefined}
+      onPointerDown={onWord && longPress ? onPointerDown : undefined}
+      onPointerMove={onWord && longPress ? onPointerMove : undefined}
+      onPointerUp={onWord && longPress ? cancelHold : undefined}
+      onPointerCancel={onWord && longPress ? cancelHold : undefined}
+      onPointerLeave={onWord && longPress ? cancelHold : undefined}
+      onContextMenu={onWord && longPress ? onContextMenu : undefined}
+    >
       {parts}
     </Tag>
   );

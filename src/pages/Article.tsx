@@ -7,6 +7,7 @@ import { WordText, WordTextProvider, type WordClick } from "@/components/WordTex
 import { WordCard } from "@/exam/WordCard";
 import { AgentSplit } from "@/exam/AgentSplit";
 import type { AgentThread } from "@/exam/AgentPanel";
+import { SelectionTranslate, type SelectionTranslationRequest } from "@/components/SelectionTranslate";
 import { agentHeaders, useAgentEnabled } from "@/lib/agent";
 import { sentenceKey } from "@/lib/trans";
 import { ArticleInk } from "./ArticleInk";
@@ -16,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 const READ_KEY = "yz-articles-read";
 type Mark = { id: number; p: number; a: number; b: number; kind: "hl" | "ul"; note?: string };
-type Sel = { p: number; a: number; b: number; text: string; x: number; y: number };
+type Sel = { p: number; a: number; b: number; text: string; x: number; y: number; rect: DOMRect };
 const marksKey = (id: string) => `yz-article-marks:${id}`;
 const MARK_CLS = { hl: "am-hl", ul: "am-ul" } as const;
 
@@ -34,7 +35,7 @@ function readSelection(): Sel | null {
   const last = ws[ws.length - 1];
   const b = Number(last.dataset.o) + (last.textContent?.length ?? 0);
   const box = r.getBoundingClientRect();
-  return { p: Number(para.dataset.p), a, b, text: sel.toString().trim(), x: box.left + box.width / 2, y: box.top };
+  return { p: Number(para.dataset.p), a, b, text: sel.toString().trim(), x: box.left + box.width / 2, y: box.top, rect: box };
 }
 
 /** 外刊阅读页：正文点词查词、选短语、加生词本；VOA 能边听边读；右边 Agent 分屏讲这篇 */
@@ -52,6 +53,7 @@ export function ArticlePage() {
   const [trBusy, setTrBusy] = useState<string | null>(null);
   const [marks, setMarks] = useState<Mark[]>([]);
   const [sel, setSel] = useState<Sel | null>(null);
+  const [selectionTranslation, setSelectionTranslation] = useState<SelectionTranslationRequest | null>(null);
   const [noting, setNoting] = useState<string | null>(null);
   const [ask, setAsk] = useState<AgentThread | null>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -197,16 +199,16 @@ export function ArticlePage() {
                 const rows = tr?.[i] ?? [];
                 const body = p.k === "h" ? (
                   <h2 className="pt-2 text-[20px] font-semibold">
-                    <WordText text={p.t} ranges={ranges} />
+                    <WordText text={p.t} ranges={ranges} longPress />
                   </h2>
                 ) : p.k === "q" ? (
                   <blockquote className="border-l-[3px] border-[var(--line)] pl-4 text-[var(--ink-700)]">
-                    <WordText text={p.t} ranges={ranges} />
+                    <WordText text={p.t} ranges={ranges} longPress />
                   </blockquote>
                 ) : p.k === "fine" ? (
                   <p className="font-sans text-[12px] leading-[1.6] text-[var(--ink-500)] italic">{p.t}</p>
                 ) : (
-                  <WordText as="p" text={p.t} ranges={ranges} />
+                  <WordText as="p" text={p.t} ranges={ranges} longPress />
                 );
                 const side = rows.length > 0 && showTr;
                 return (
@@ -237,7 +239,7 @@ export function ArticlePage() {
                 <ul className="mt-2 space-y-1.5 text-[14px] leading-[1.6]">
                   {a.glossary.map((g) => (
                     <li key={g.w}>
-                      <b className="font-serif">{g.w}</b> <span className="text-[var(--ink-700)]">– <WordText text={g.d} /></span>
+                      <b className="font-serif">{g.w}</b> <span className="text-[var(--ink-700)]">– <WordText text={g.d} longPress /></span>
                     </li>
                   ))}
                 </ul>
@@ -286,6 +288,12 @@ export function ArticlePage() {
               <>
                 {(
                   [
+                  ["翻译", Translate, () => {
+                    if (!sel) return;
+                    setSelectionTranslation({ text: sel.text, rect: sel.rect });
+                    getSelection()?.removeAllRanges();
+                    setSel(null);
+                  }],
                   ["高亮", Highlighter, () => addMark("hl")],
                   ["划线", TextUnderline, () => addMark("ul")],
                   ["批注", NotePencil, () => setNoting("")],
@@ -321,6 +329,7 @@ export function ArticlePage() {
           />,
           document.body,
         )}
+      <SelectionTranslate request={selectionTranslation} onClose={() => setSelectionTranslation(null)} />
     </WordTextProvider>
   );
 }
