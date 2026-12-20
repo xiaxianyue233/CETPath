@@ -25,6 +25,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -75,6 +76,7 @@ _phrase_cache: dict[str, str] = {}  # 短语语境释义内存缓存（避免多
 _gloss_hits: dict[str, list[float]] = {}  # 查词卡「本句义」（一个词一句一次，结果存在学习者本机）
 _dict_hits: dict[str, list[float]] = {}  # AI 查词补全限流
 _dict_cache: dict[str, dict] = {}  # AI 查词结果缓存
+_voice_hits: dict[str, list[float]] = {}  # 在线朗读音频限流
 _ink_hits: dict[str, list[float]] = {}  # 手写识别（一块笔迹一次）  # 激活码输错的次数
 _fails: dict[str, list[float]] = {}
 
@@ -951,6 +953,31 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(raw)
         elif path == "/api/agent/status":
             self.send_json(200, {"enabled": ready(cfg), "locked": bool(cfg.get("access_code")), "activated": self.activated(cfg)})
+        elif path == "/api/agent/voice":
+            if not self.activated(cfg):
+                return self.send_json(403, {"error": "这台设备还没激活 Agent，请输入激活码"})
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            text = re.sub(r"\s+", " ", query.get("text", [""])[0]).strip()
+            accent = query.get("accent", ["us"])[0]
+            if not text or len(text) > 160 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9'.,!?;:()\- ]*", text):
+                return self.send_json(400, {"error": "朗读文本不对"})
+            if limited(_voice_hits, self.ip(), 600, 3600):
+                return self.send_json(429, {"error": "朗读太频繁"})
+            kind = 2 if accent == "us" else 1
+            url = f"https://dict.youdao.com/dictvoice?audio={urllib.parse.quote(text)}&type={kind}"
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://dict.youdao.com/"})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as upstream_audio:
+                    raw = upstream_audio.read(512 * 1024)
+            except (urllib.error.URLError, TimeoutError, OSError):
+                return self.send_json(502, {"error": "在线发音暂时不可用"})
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(raw)
         elif path == "/api/agent/models" and not self.activated(cfg):
             self.send_json(403, {"error": "这台设备还没激活 Agent"})
         elif path == "/api/agent/models":

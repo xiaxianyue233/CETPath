@@ -6,6 +6,8 @@ import { spellGrade } from "@/lib/learning";
 import { speak } from "@/lib/speech";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui";
+import { HighlightSentence } from "@/components/HighlightSentence";
+import type { ExamExample } from "@/lib/wordQuiz";
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/[’]/g, "'").replace(/\s+/g, " ");
 
@@ -33,7 +35,19 @@ function Letters({ typed, answer }: { typed: string; answer: string }) {
  * 拼写 / 听写：拼写显示中文释义、音标和发音按钮；听写自动播真人发音，只给发音。
  * 回车核对：逐字母标出对错；错 2 次给首字母提示，错 3 次（或点"看答案"）显示全词，算不认识
  */
-export function SpellCard({ word, entry, mode, onResult }: { word: string; entry: DictEntry | null | undefined; mode: "spell" | "dictation"; onResult: (g: Grade) => void }) {
+export function SpellCard({
+  word,
+  entry,
+  mode,
+  example,
+  onResult,
+}: {
+  word: string;
+  entry: DictEntry | null | undefined;
+  mode: "spell" | "dictation";
+  example?: ExamExample | null;
+  onResult: (g: Grade) => void;
+}) {
   const answer = entry?.w ?? word;
   const [value, setValue] = useState("");
   const [wrong, setWrong] = useState(0);
@@ -138,6 +152,18 @@ export function SpellCard({ word, entry, mode, onResult }: { word: string; entry
           "placeholder:font-sans placeholder:text-[15px] placeholder:text-[var(--ink-300)] focus:bg-white focus:shadow-[inset_0_0_0_2px_var(--blue)]",
         )}
       />
+      {example?.s && (
+        <details className="mx-auto mt-4 w-full max-w-[440px] text-left">
+          <summary className="cursor-pointer list-none text-center text-[13px] text-[var(--ink-500)] select-none hover:text-[var(--ink)] [&::-webkit-details-marker]:hidden">
+            <span>查看真题例句 ▾</span>
+          </summary>
+          <div className="well mt-2 px-3.5 py-3">
+            <HighlightSentence sentence={example.s} word={example.f || answer} className="serif text-[14.5px] leading-6" />
+            {example.z && <p className="mt-1 text-[13px] leading-5 text-[var(--ink-700)]">{example.z}</p>}
+            {example.p && <div className="mt-1 text-[12px] text-[var(--ink-500)]">—— {example.p}</div>}
+          </div>
+        </details>
+      )}
       <div className="mt-4 flex items-center justify-center gap-2">
         <Button variant="ghost" onClick={() => finish(spellGrade(wrong, true))}>
           看答案

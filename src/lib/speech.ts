@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getSettings } from "./settings";
+import { agentHeaders } from "./agent";
 
 /*
  * 发音：词书里的词播提前下载好的有道真人录音（public/audio/words，scripts/fetch_word_audio.py 下载），
@@ -32,8 +33,83 @@ function recordedWords() {
 let player: HTMLAudioElement | null = null;
 const getPlayer = () => (player ??= new Audio());
 
+type AudioContextWithWebkit = typeof AudioContext & { new (): AudioContext };
+let audioContext: AudioContext | null = null;
+let bufferSource: AudioBufferSourceNode | null = null;
+
+const getAudioContext = () => {
+  if (typeof window === "undefined") return null;
+  const Ctor = window.AudioContext ?? (window as typeof window & { webkitAudioContext?: AudioContextWithWebkit }).webkitAudioContext;
+  if (!Ctor) return null;
+  return (audioContext ??= new Ctor());
+};
+
+function stopBufferedAudio() {
+  if (!bufferSource) return;
+  try {
+    bufferSource.stop();
+  } catch {
+    /* already stopped */
+  }
+  bufferSource.disconnect();
+  bufferSource = null;
+}
+
+/** 解码短音频后按 RMS 调整增益，再用轻度压缩削平峰值。浏览器端实现的是近似响度标准化。 */
+async function playNormalizedUrl(url: string, rate: number, timeout = 0) {
+  const ctx = getAudioContext();
+  if (!ctx) return false;
+  const controller = timeout ? new AbortController() : null;
+  const timer = timeout ? window.setTimeout(() => controller?.abort(), timeout) : 0;
+  try {
+    stopBufferedAudio();
+    player?.pause();
+    await ctx.resume();
+    const response = await fetch(url, { signal: controller?.signal, headers: agentHeaders() });
+    if (!response.ok) return false;
+    const decoded = await ctx.decodeAudioData(await response.arrayBuffer());
+    let sum = 0;
+    let count = 0;
+    for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+      const data = decoded.getChannelData(channel);
+      for (let i = 0; i < data.length; i += 4) {
+        sum += data[i] * data[i];
+        count++;
+      }
+    }
+    const rms = Math.sqrt(sum / Math.max(1, count));
+    const gainValue = Math.max(0.55, Math.min(2.2, 0.12 / Math.max(0.015, rms)));
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    const compressor = ctx.createDynamicsCompressor();
+    source.buffer = decoded;
+    source.playbackRate.value = Math.min(1, rate / 0.9);
+    gain.gain.value = gainValue;
+    compressor.threshold.value = -18;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 3;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.25;
+    source.connect(gain).connect(compressor).connect(ctx.destination);
+    bufferSource = source;
+    source.onended = () => {
+      if (bufferSource === source) bufferSource = null;
+      source.disconnect();
+      gain.disconnect();
+      compressor.disconnect();
+    };
+    source.start();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
 /** 换 src 播一段；timeout 毫秒内没开始播就算失败 */
 async function playUrl(url: string, rate: number, timeout = 0) {
+  stopBufferedAudio();
   const p = getPlayer();
   p.pause();
   p.src = url;
@@ -57,7 +133,8 @@ async function playRecording(text: string, accent: Accent, rate: number) {
   // 选的口音没有就用另一种
   const use = sets[accent].has(slug) ? accent : sets[accent === "us" ? "uk" : "us"].has(slug) ? (accent === "us" ? "uk" : "us") : null;
   if (!use) return false;
-  return playUrl(`/audio/words/${use}/${slug}.mp3`, rate);
+  const url = `/audio/words/${use}/${slug}.mp3`;
+  return (await playNormalizedUrl(url, rate)) || playUrl(url, rate);
 }
 
 /**
@@ -68,6 +145,9 @@ const YOUDAO_MAX = 160;
 async function playYoudao(text: string, accent: Accent, rate: number) {
   if (text.length > YOUDAO_MAX || (typeof navigator !== "undefined" && navigator.onLine === false)) return false;
   // 网络卡住时别一直等：3 秒还没开始播就算失败，退回系统语音
+  const query = `text=${encodeURIComponent(text)}&accent=${accent}`;
+  const normalized = await playNormalizedUrl(`/api/agent/voice?${query}`, rate, 1500);
+  if (normalized) return true;
   return playUrl(`https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text)}&type=${accent === "us" ? 2 : 1}`, rate, 3000);
 }
 
@@ -109,6 +189,7 @@ export async function speak(text: string, rate = 0.9) {
   if (!text) return;
   const { voiceURI, accent } = await getSettings();
   if (speechSupported()) speechSynthesis.cancel();
+  stopBufferedAudio();
   if (/^[a-z][a-z.'\- ]*$/i.test(text) && (await playRecording(text, accent, rate))) return;
   if (await playYoudao(text, accent, rate)) return;
   if (!speechSupported()) return;
@@ -118,5 +199,6 @@ export async function speak(text: string, rate = 0.9) {
   if (voice) u.voice = voice;
   u.lang = voice?.lang ?? "en-US";
   u.rate = rate;
+  u.volume = 0.9;
   speechSynthesis.speak(u);
 }

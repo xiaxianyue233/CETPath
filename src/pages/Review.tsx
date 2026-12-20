@@ -525,11 +525,11 @@ export function ReviewPage() {
     sources && sources.length > 0
       ? {
           s: sources[0].sentence,
-          z: examEx && examEx.s === sources[0].sentence ? examEx.z : "",
+          z: sources[0].zh ?? (examEx && examEx.s === sources[0].sentence ? examEx.z : ""),
           p: sources[0].paperTitle,
           f: item.word,
         }
-      : examEx;
+      : examEx ?? (entry?.example ? { s: entry.example, z: entry.exampleZh ?? "", p: "词典例句", f: item.word } : null);
 
   return (
     <div className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-xl flex-col">
@@ -552,6 +552,7 @@ export function ReviewPage() {
             word={item.word}
             entry={entry}
             mode={mode as "spell" | "dictation"}
+            example={activeExample}
             onResult={(g) => {
               setGrade(g);
               setPhase("back");
