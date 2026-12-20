@@ -33,7 +33,9 @@ CONFIG = os.environ.get("YZ_AGENT_CONFIG", "/srv/yingyu/config/agent.json")
 ARTICLES_DIR = os.environ.get("YZ_ARTICLES_DIR", "/srv/yingyu/articles-data")
 TRANS_DIR = os.path.join(os.path.dirname(CONFIG), "trans")  # 外刊译文缓存：一篇翻一次，大家共用
 _trans_busy: set[str] = set()
-DB_PATH = os.path.join(os.path.dirname(CONFIG), "yingyu.db")  # 账号和同步数据
+# 账号与同步数据库单独放在 data 目录。配置目录通常由 root 管理，服务用户只读，
+# 直接把数据库放在 CONFIG 同目录会导致登录写入时报 "unable to open database file"。
+DB_PATH = os.environ.get("YZ_DB_PATH", "/srv/cetpath/data/yingyu.db")
 SESSION_DAYS = 180
 _auth_hits: dict[str, list[float]] = {}
 _reg_hits: dict[str, list[float]] = {}
