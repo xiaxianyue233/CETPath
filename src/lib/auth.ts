@@ -6,6 +6,8 @@ import { startSync, stopSync } from "./sync";
 export type Me = ActiveAccount | null;
 let me: Me | undefined = ACTIVE_ACCOUNT ?? undefined;
 let meP: Promise<Me> | null = null;
+// 会话失效时保留本机账号库，避免切到空的访客库而误以为学习记录丢失。
+let sessionExpired = false;
 const emit = () => dispatchEvent(new Event("yz-auth"));
 
 export function loadMe(): Promise<Me> {
@@ -22,6 +24,7 @@ export function loadMe(): Promise<Me> {
       })
       .then(({ status, user }) => {
         if (user) {
+          sessionExpired = false;
           if (!ACTIVE_ACCOUNT || ACTIVE_ACCOUNT.uid !== user.uid) {
             writeActiveAccount(user);
             location.reload();
@@ -33,13 +36,15 @@ export function loadMe(): Promise<Me> {
           emit();
           return user;
         }
-        // 明确未登录（401）：若当前页面仍挂在某个旧账号库上，切回访客库并刷新
+        // 会话失效时继续使用本机账号库。重新登录同一账号后即可恢复同步。
         if (status === 401 && ACTIVE_ACCOUNT) {
           stopSync();
-          writeActiveAccount(null);
-          location.reload();
-          return null;
+          sessionExpired = true;
+          me = ACTIVE_ACCOUNT;
+          emit();
+          return ACTIVE_ACCOUNT;
         }
+        sessionExpired = false;
         me = null;
         emit();
         return null;
@@ -68,6 +73,16 @@ export function useMe(): Me | undefined {
   return v;
 }
 
+export function useAuthSessionExpired(): boolean {
+  const [expired, setExpired] = useState(sessionExpired);
+  useEffect(() => {
+    const on = () => setExpired(sessionExpired);
+    addEventListener("yz-auth", on);
+    return () => removeEventListener("yz-auth", on);
+  }, []);
+  return expired;
+}
+
 export async function signIn(name: string, password: string, register: boolean): Promise<ActiveAccount> {
   const r = await fetch(`/api/auth/${register ? "register" : "login"}`, {
     method: "POST",
@@ -79,6 +94,7 @@ export async function signIn(name: string, password: string, register: boolean):
   const acc: ActiveAccount = { uid: x.uid, name: x.name };
   writeActiveAccount(acc);
   me = acc;
+  sessionExpired = false;
   meP = Promise.resolve(acc);
   return acc;
 }
@@ -89,6 +105,7 @@ export async function signOut() {
   if (!r?.ok) throw new Error("退出失败，检查一下网络再试");
   writeActiveAccount(null);
   me = null;
+  sessionExpired = false;
   meP = Promise.resolve(null);
   location.replace("/welcome");
 }

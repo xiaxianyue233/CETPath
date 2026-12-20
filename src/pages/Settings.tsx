@@ -12,7 +12,7 @@ import { StickyTab } from "@/components/paper-ui";
 import { AgentModel } from "@/components/AgentModel";
 import { IS_PREVIEW } from "@/lib/preview";
 import { Link } from "react-router";
-import { signOut, useMe } from "@/lib/auth";
+import { signOut, useAuthSessionExpired, useMe } from "@/lib/auth";
 import { claimGuestRecords, countUnclaimedGuestRecords, dismissGuestRecords, syncNow, syncState } from "@/lib/sync";
 import { Button, Card, PageHeader, Segmented, Switch } from "@/components/ui";
 
@@ -42,6 +42,7 @@ function Group({ title, id, children }: { title: string; id?: string; children: 
 
 function Account() {
   const me = useMe();
+  const sessionExpired = useAuthSessionExpired();
   const [st, setSt] = useState(syncState());
   const [guestCount, setGuestCount] = useState(0);
   const [claiming, setClaiming] = useState(false);
@@ -62,9 +63,15 @@ function Account() {
           <Row title={me.name} desc={`${label}。每个账号使用独立的本地数据库，生词、错题、做题记录、笔记与学习档案在登录同一账号的设备间同步`}>
             <div className="flex gap-2">
               <Button size="sm" onClick={() => void syncNow()} loading={st.status === "syncing"}>立即同步</Button>
+              {sessionExpired && <Link to="/welcome" className="inline-flex h-8 items-center rounded-[10px] bg-[var(--blue)] px-3 text-[13px] font-medium text-white">重新登录</Link>}
               <Button size="sm" onClick={() => signOut().catch((e: Error) => alert(e.message))}>退出登录</Button>
             </div>
           </Row>
+          {sessionExpired && (
+            <Row title="登录会话已失效" desc="本机学习记录仍保留在当前账号库中。重新登录同一账号后会继续使用这些记录并恢复同步。">
+              <Link to="/welcome" className="text-[13px] font-medium text-[var(--blue)] underline underline-offset-4">去登录</Link>
+            </Row>
+          )}
           {guestCount > 0 && (
             <Row title="发现本机未登录时的学习记录" desc={`访客模式下共有 ${guestCount} 条生词或做题记录，是否合并到当前账号？`}>
               <div className="flex gap-2">
